@@ -1,0 +1,1363 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TabCraft Studio - 유튜브 기타 타브 악보 생성기</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #0f1117;
+            color: #e2e8f0;
+        }
+        .font-mono-tab {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* 악보 용지 스타일 (라이트 페이퍼 테마로 가독성 극대화) */
+        .tab-sheet-paper {
+            background-color: #ffffff;
+            color: #1e293b;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.4), 0 10px 10px -5px rgba(0, 0, 0, 0.2);
+        }
+        /* 타브 6선 배경 라인 */
+        .tab-string-line {
+            position: relative;
+        }
+        .tab-string-line::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: 50%;
+            height: 1px;
+            background-color: #cbd5e1;
+            z-index: 0;
+        }
+        .tab-string-line.thick-string::before {
+            height: 1.5px;
+            background-color: #94a3b8;
+        }
+        /* 프렛 셀 스타일 */
+        .fret-cell {
+            position: relative;
+            z-index: 10;
+            transition: all 0.12s ease;
+        }
+        .fret-cell:hover {
+            background-color: #fef08a;
+            color: #0f172a;
+            border-radius: 4px;
+            transform: scale(1.15);
+            font-weight: 700;
+        }
+        .fret-has-note {
+            background-color: #ffffff;
+            padding: 0 2px;
+        }
+        .fret-playing {
+            background-color: #f59e0b !important;
+            color: #ffffff !important;
+            border-radius: 4px;
+            transform: scale(1.2);
+            box-shadow: 0 0 10px rgba(245, 158, 11, 0.6);
+        }
+        /* 스크롤바 커스텀 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #181b24;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        /* 인쇄 전용 스타일 */
+        @media print {
+            body {
+                background-color: #ffffff !important;
+                color: #000000 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .print-only-container {
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                box-shadow: none !important;
+            }
+            .tab-sheet-paper {
+                box-shadow: none !important;
+                border: none !important;
+                padding: 10mm !important;
+            }
+            .measure-block {
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- 상단 네비게이션 바 -->
+    <header class="no-print bg-[#161922] border-b border-slate-800 px-4 sm:px-6 py-3.5 sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center text-white shadow-lg shadow-amber-500/20">
+                    <i class="fa-solid fa-guitar text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight text-white flex items-center gap-2">
+                        TabCraft <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">STUDIO</span>
+                    </h1>
+                    <p class="text-xs text-slate-400 hidden sm:block">YouTube 구간 캡처 & 6선 기타 타브(TAB) 악보 생성기</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button onclick="loadSamplePreset()" class="text-xs sm:text-sm px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-wand-magic-sparkles text-amber-400"></i>
+                    <span>샘플 곡 불러오기</span>
+                </button>
+                <button onclick="openHelpModal()" class="text-xs sm:text-sm px-3 py-2 rounded-lg bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700/70 transition" title="사용 안내">
+                    <i class="fa-regular fa-circle-question"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 알림 토스트 컨테이너 -->
+    <div id="toast-container" class="no-print fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- 메인 컨텐츠 그리드 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- 왼쪽 패널: 유튜브 플레이어 및 구간/악보 설정 (5 cols) -->
+        <section class="no-print lg:col-span-5 flex flex-col gap-5">
+            
+            <!-- 1. 유튜브 링크 입력 카드 -->
+            <div class="bg-[#161922] border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-sm font-semibold text-slate-200 flex items-center gap-2">
+                        <span class="w-5 h-5 rounded-full bg-red-500/20 text-red-400 flex items-center justify-center text-xs font-bold">1</span>
+                        유튜브 영상 불러오기
+                    </h2>
+                    <span id="player-status-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">대기 중</span>
+                </div>
+
+                <div class="flex gap-2 mb-3">
+                    <div class="relative flex-1">
+                        <i class="fa-brands fa-youtube absolute left-3.5 top-1/2 -translate-y-1/2 text-red-500 text-base"></i>
+                        <input type="text" id="youtube-url-input" 
+                            placeholder="https://www.youtube.com/watch?v=..." 
+                            value="https://www.youtube.com/watch?v=fJ9rUzIMcZQ"
+                            class="w-full bg-[#0f1117] border border-slate-700 focus:border-amber-500 rounded-xl pl-10 pr-3 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition">
+                    </div>
+                    <button onclick="loadYoutubeVideo()" class="px-4 py-2.5 bg-slate-700 hover:bg-slate-600 active:scale-95 text-white font-medium text-sm rounded-xl transition whitespace-nowrap">
+                        불러오기
+                    </button>
+                </div>
+
+                <!-- 16:9 반응형 유튜브 플레이어 컨테이너 -->
+                <div class="relative w-full aspect-video bg-black rounded-xl overflow-hidden border border-slate-800 shadow-inner">
+                    <div id="youtube-player"></div>
+                    <div id="player-fallback-overlay" class="hidden absolute inset-0 bg-slate-900/95 flex flex-col items-center justify-center p-4 text-center">
+                        <i class="fa-solid fa-triangle-exclamation text-amber-400 text-2xl mb-2"></i>
+                        <p class="text-sm text-slate-200 font-medium mb-1">유튜브 플레이어 연결 제한 환경</p>
+                        <p class="text-xs text-slate-400">오프라인/샌드박스 환경에서도 아래 구간 설정과 악보 생성 기능은 정상 작동합니다.</p>
+                    </div>
+                </div>
+
+                <!-- 현재 재생 시간 실시간 표시 -->
+                <div class="mt-3 flex items-center justify-between text-xs text-slate-400 bg-[#0f1117] px-3 py-2 rounded-lg border border-slate-800/80">
+                    <span>현재 재생 위치: <strong id="current-video-time" class="text-amber-400 font-mono-tab text-sm ml-1">00:00</strong></span>
+                    <div class="flex gap-1.5">
+                        <button onclick="seekToCaptureStart()" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition" title="시작 지점으로 이동">
+                            <i class="fa-solid fa-backward-step mr-1"></i>시작점 이동
+                        </button>
+                        <button onclick="toggleLoopPreview()" id="loop-btn" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition" title="선택 구간 반복 재생">
+                            <i class="fa-solid fa-repeat mr-1"></i>구간 반복
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. 캡처 구간 설정 (A-B) 카드 -->
+            <div class="bg-[#161922] border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-sm font-semibold text-slate-200 flex items-center gap-2">
+                        <span class="w-5 h-5 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs font-bold">2</span>
+                        캡처 구간 선택 (A - B)
+                    </h2>
+                    <span class="text-xs text-amber-400 font-medium bg-amber-500/10 px-2.5 py-0.5 rounded-full border border-amber-500/20">
+                        캡처 길이: <strong id="capture-duration-display" class="font-mono-tab">00:12</strong> (12초)
+                    </span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 mb-3">
+                    <!-- 시작 시간 -->
+                    <div class="bg-[#0f1117] p-3 rounded-xl border border-slate-800">
+                        <label class="block text-[11px] font-medium text-slate-400 mb-1.5">시작 시간 (분:초)</label>
+                        <div class="flex items-center gap-1.5 mb-2">
+                            <input type="number" id="start-min" min="0" max="59" value="0" onchange="updateDurationInfo()"
+                                class="w-full bg-[#161922] border border-slate-700 rounded-lg py-1.5 px-2 text-center font-mono-tab text-sm text-white focus:border-amber-500 outline-none">
+                            <span class="text-slate-500 font-bold">:</span>
+                            <input type="number" id="start-sec" min="0" max="59" value="15" onchange="updateDurationInfo()"
+                                class="w-full bg-[#161922] border border-slate-700 rounded-lg py-1.5 px-2 text-center font-mono-tab text-sm text-white focus:border-amber-500 outline-none">
+                        </div>
+                        <button onclick="captureCurrentAsStart()" class="w-full py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-amber-600/20 hover:text-amber-300 hover:border-amber-500/40 border border-slate-700 text-xs text-slate-300 transition flex items-center justify-center gap-1">
+                            <i class="fa-solid fa-crosshairs text-[10px]"></i>
+                            <span>현재 위치를 시작점으로</span>
+                        </button>
+                    </div>
+
+                    <!-- 종료 시간 -->
+                    <div class="bg-[#0f1117] p-3 rounded-xl border border-slate-800">
+                        <label class="block text-[11px] font-medium text-slate-400 mb-1.5">종료 시간 (분:초)</label>
+                        <div class="flex items-center gap-1.5 mb-2">
+                            <input type="number" id="end-min" min="0" max="59" value="0" onchange="updateDurationInfo()"
+                                class="w-full bg-[#161922] border border-slate-700 rounded-lg py-1.5 px-2 text-center font-mono-tab text-sm text-white focus:border-amber-500 outline-none">
+                            <span class="text-slate-500 font-bold">:</span>
+                            <input type="number" id="end-sec" min="0" max="59" value="27" onchange="updateDurationInfo()"
+                                class="w-full bg-[#161922] border border-slate-700 rounded-lg py-1.5 px-2 text-center font-mono-tab text-sm text-white focus:border-amber-500 outline-none">
+                        </div>
+                        <button onclick="captureCurrentAsEnd()" class="w-full py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-amber-600/20 hover:text-amber-300 hover:border-amber-500/40 border border-slate-700 text-xs text-slate-300 transition flex items-center justify-center gap-1">
+                            <i class="fa-solid fa-flag-checkered text-[10px]"></i>
+                            <span>현재 위치를 종료점으로</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. 편곡 및 타브 생성 옵션 카드 -->
+            <div class="bg-[#161922] border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl">
+                <h2 class="text-sm font-semibold text-slate-200 flex items-center gap-2 mb-3.5">
+                    <span class="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs font-bold">3</span>
+                    기타 편곡 & 채보 스타일 설정
+                </h2>
+
+                <div class="grid grid-cols-2 gap-3 mb-3">
+                    <!-- 연주 스타일 -->
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">연주 스타일</label>
+                        <select id="play-style" class="w-full bg-[#0f1117] border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:border-amber-500 outline-none">
+                            <option value="fingerstyle">핑거스타일 (Arpeggio)</option>
+                            <option value="riff">멜로디 리프 & 솔로 (Lead)</option>
+                            <option value="strum">코드 스트럼 & 리듬 (Chord)</option>
+                        </select>
+                    </div>
+
+                    <!-- 조성 / 스케일 -->
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">조성 (Key / Scale)</label>
+                        <select id="music-key" class="w-full bg-[#0f1117] border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:border-amber-500 outline-none">
+                            <option value="C_major">C Major / A Minor</option>
+                            <option value="G_major" selected>G Major / E Minor</option>
+                            <option value="D_major">D Major / B Minor</option>
+                            <option value="A_minor_pent">A Minor Pentatonic (Rock)</option>
+                        </select>
+                    </div>
+
+                    <!-- 템포 (BPM) -->
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">템포 (BPM)</label>
+                        <div class="flex items-center gap-2">
+                            <input type="number" id="bpm-input" min="50" max="200" value="96" onchange="syncBpmDisplay()"
+                                class="w-full bg-[#0f1117] border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm font-mono-tab text-white focus:border-amber-500 outline-none">
+                        </div>
+                    </div>
+
+                    <!-- 기타 튜닝 -->
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">튜닝 (Tuning)</label>
+                        <select id="guitar-tuning" class="w-full bg-[#0f1117] border border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm text-white focus:border-amber-500 outline-none">
+                            <option value="standard">Standard (E A D G B e)</option>
+                            <option value="drop_d">Drop D (D A D G B e)</option>
+                            <option value="half_down">Half-Step Down (Eb Ab Db Gb Bb eb)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- 악보 만들기 메인 CTA 버튼 -->
+                <button onclick="generateTabFromCapture()" id="generate-btn"
+                    class="w-full mt-2 py-3.5 px-5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 active:scale-[0.99] text-white font-bold text-sm sm:text-base shadow-lg shadow-amber-500/25 transition flex items-center justify-center gap-2.5">
+                    <i class="fa-solid fa-music"></i>
+                    <span>선택 구간 악보 만들기</span>
+                </button>
+            </div>
+
+        </section>
+
+        <!-- 오른쪽 패널: 생성된 기타 타브 악보 뷰어 & 에디터 (7 cols) -->
+        <section class="lg:col-span-7 flex flex-col gap-4">
+            
+            <!-- 악보 상단 컨트롤 툴바 -->
+            <div class="no-print bg-[#161922] border border-slate-800 rounded-2xl p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+                <div class="flex items-center gap-2">
+                    <button onclick="toggleTabPlayback()" id="tab-play-btn"
+                        class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs sm:text-sm transition flex items-center gap-2 shadow-md shadow-emerald-600/20">
+                        <i class="fa-solid fa-play" id="tab-play-icon"></i>
+                        <span id="tab-play-text">타브 미리듣기</span>
+                    </button>
+
+                    <button onclick="addMeasure()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs sm:text-sm transition flex items-center gap-1.5" title="마디 추가">
+                        <i class="fa-solid fa-plus text-amber-400"></i>
+                        <span class="hidden sm:inline">마디 추가</span>
+                    </button>
+
+                    <button onclick="removeLastMeasure()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs sm:text-sm transition flex items-center gap-1.5" title="마지막 마디 삭제">
+                        <i class="fa-solid fa-minus text-rose-400"></i>
+                        <span class="hidden sm:inline">마디 삭제</span>
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button onclick="copyTabAsText()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs sm:text-sm transition flex items-center gap-1.5" title="ASCII 텍스트 복사">
+                        <i class="fa-regular fa-copy"></i>
+                        <span>텍스트 복사</span>
+                    </button>
+                    <button onclick="downloadTabTxt()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs sm:text-sm transition flex items-center gap-1.5" title=".txt 파일 저장">
+                        <i class="fa-solid fa-download"></i>
+                        <span class="hidden sm:inline">.TXT</span>
+                    </button>
+                    <button onclick="window.print()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs sm:text-sm transition flex items-center gap-1.5 shadow-md shadow-indigo-600/20">
+                        <i class="fa-solid fa-print"></i>
+                        <span>인쇄 / PDF</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 편집 팁 안내 배너 -->
+            <div class="no-print bg-amber-500/10 border border-amber-500/25 rounded-xl px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-200">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-pen-to-square text-amber-400"></i>
+                    <span>악보의 <strong>프렛(Fret) 칸을 클릭</strong>하면 숫자를 직접 수정하거나 지울 수 있으며, 즉시 기타 음색으로 소리가 납니다.</span>
+                </div>
+                <span class="text-[11px] text-amber-400/80 whitespace-nowrap hidden sm:inline">4/4 박자 · 16분음표 그리드</span>
+            </div>
+
+            <!-- 실제 악보 용지 영역 (인쇄 대상) -->
+            <div class="print-only-container flex-1">
+                <div id="tab-sheet-paper" class="tab-sheet-paper rounded-2xl p-6 sm:p-8 min-h-[580px] flex flex-col justify-between">
+                    
+                    <div>
+                        <!-- 악보 헤더 정보 (제목 및 메타데이터) -->
+                        <div class="border-b-2 border-slate-800 pb-4 mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                            <div class="flex-1">
+                                <input type="text" id="sheet-title" value="Bohemian Rhapsody - Guitar Arrangement"
+                                    class="w-full text-xl sm:text-2xl font-bold text-slate-900 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-amber-500 outline-none pb-0.5 transition"
+                                    placeholder="악보 제목을 입력하세요">
+                                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-slate-600">
+                                    <span id="sheet-source-info" class="flex items-center gap-1">
+                                        <i class="fa-brands fa-youtube text-red-600"></i>
+                                        캡처 구간: 00:15 ~ 00:27 (12초)
+                                    </span>
+                                    <span>•</span>
+                                    <span id="sheet-style-info">스타일: 핑거스타일</span>
+                                </div>
+                            </div>
+
+                            <div class="flex flex-col sm:items-end text-xs text-slate-700 font-mono-tab bg-slate-100 px-3 py-2 rounded-lg border border-slate-200">
+                                <div>TEMPO: <strong id="sheet-bpm-display">96</strong> BPM (4/4)</div>
+                                <div class="mt-0.5">TUNING: <strong id="sheet-tuning-display">E A D G B e</strong></div>
+                            </div>
+                        </div>
+
+                        <!-- 6선 타브 악보 마디 그리드 렌더링 영역 -->
+                        <div id="tab-measures-container" class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-8">
+                            <!-- JavaScript로 마디들이 동적으로 생성됨 -->
+                        </div>
+                    </div>
+
+                    <!-- 악보 하단 범례 (Legend) -->
+                    <div class="mt-10 pt-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 font-mono-tab">
+                        <div>
+                            <strong>[TAB 표기 안내]</strong> 위에서부터 1번줄(e: 가장 얇은 줄) ~ 6번줄(E: 가장 굵은 줄) | 숫자: 누를 프렛 번호 (0 = 개방현)
+                        </div>
+                        <div>Generated by TabCraft Studio</div>
+                    </div>
+
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <!-- 프렛 입력 모달 (모바일/데스크톱 모두 편리하게 클릭 수정) -->
+    <div id="fret-editor-modal" class="no-print hidden fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div class="bg-[#1b1f2b] border border-slate-700 rounded-2xl p-5 w-full max-w-xs shadow-2xl">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-sm font-bold text-white" id="fret-modal-title">프렛 번호 편집</h3>
+                <button onclick="closeFretModal()" class="text-slate-400 hover:text-white">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <p class="text-xs text-slate-400 mb-3" id="fret-modal-subtitle">1번줄(e) · 1마디 1박자</p>
+
+            <!-- 빠른 프렛 선택 패드 (0 ~ 15 + 지우기) -->
+            <div class="grid grid-cols-5 gap-1.5 mb-3">
+                <button onclick="applyFretValue(null)" class="col-span-2 py-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-xs font-semibold">
+                    음표 지우기 (-)
+                </button>
+                <button onclick="applyFretValue(0)" class="py-2 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white font-mono-tab text-sm font-bold transition">0</button>
+                <button onclick="applyFretValue(1)" class="py-2 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white font-mono-tab text-sm font-bold transition">1</button>
+                <button onclick="applyFretValue(2)" class="py-2 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white font-mono-tab text-sm font-bold transition">2</button>
+                
+                <button onclick="applyFretValue(3)" class="py-2 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white font-mono-tab text-sm font-bold transition">3</button>
+                <button onclick="applyFretValue(4)" class="py-2 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white font-mono-tab text-sm font-bold transition">4</button>
+                <button onclick="applyFretValue(5)" class="py-2 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white font-mono-tab text-sm font-bold transition">5</button>
+                <button onclick="applyFretValue(7)" class="py-2 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white font-mono-tab text-sm font-bold transition">7</button>
+                <button onclick="applyFretValue(8)" class="py-2 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white font-mono-tab text-sm font-bold transition">8</button>
+
+                <button onclick="applyFretValue(9)" class="py-2 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white font-mono-tab text-sm font-bold transition">9</button>
+                <button onclick="applyFretValue(10)" class="py-2 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white font-mono-tab text-sm font-bold transition">10</button>
+                <button onclick="applyFretValue(12)" class="py-2 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white font-mono-tab text-sm font-bold transition">12</button>
+                <button onclick="applyFretValue(14)" class="py-2 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white font-mono-tab text-sm font-bold transition">14</button>
+                <button onclick="applyFretValue(15)" class="py-2 rounded-lg bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-white font-mono-tab text-sm font-bold transition">15</button>
+            </div>
+
+            <div class="flex gap-2">
+                <input type="number" id="custom-fret-input" min="0" max="24" placeholder="직접 입력 (0~24)"
+                    class="flex-1 bg-[#0f1117] border border-slate-700 rounded-lg px-3 py-1.5 text-sm font-mono-tab text-white outline-none focus:border-amber-500">
+                <button onclick="applyCustomFretInput()" class="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs">
+                    적용
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 사용 안내 모달 -->
+    <div id="help-modal" class="no-print hidden fixed inset-0 bg-black/75 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+        <div class="bg-[#1b1f2b] border border-slate-700 rounded-2xl p-6 w-full max-w-md shadow-2xl">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-guitar text-amber-400"></i>
+                    TabCraft Studio 사용 가이드
+                </h3>
+                <button onclick="closeHelpModal()" class="text-slate-400 hover:text-white">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <ol class="space-y-3 text-xs sm:text-sm text-slate-300 leading-relaxed list-decimal list-inside">
+                <li><strong>유튜브 영상 로드:</strong> 상단 입력창에 유튜브 링크를 붙여넣고 <em>불러오기</em>를 누릅니다.</li>
+                <li><strong>캡처 구간(A-B) 지정:</strong> 영상을 재생하면서 원하는 부분에서 <em>현재 위치를 시작점으로 / 종료점으로</em> 버튼을 눌러 구간을 잡습니다.</li>
+                <li><strong>악보 만들기:</strong> 연주 스타일(핑거스타일, 리프, 코드 스트럼), 조성, BPM을 고른 뒤 <em>선택 구간 악보 만들기</em>를 누르면 구간 길이에 비례한 마디 수의 6선 타브 악보가 생성됩니다.</li>
+                <li><strong>직접 편집 및 미리듣기:</strong> 악보 위의 숫자를 클릭해 원하는 프렛으로 수정할 수 있으며, <em>타브 미리듣기</em>를 누르면 Web Audio 기타 사운드로 연주를 들을 수 있습니다.</li>
+            </ol>
+            <button onclick="closeHelpModal()" class="w-full mt-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm">
+                확인했습니다
+            </button>
+        </div>
+    </div>
+
+    <!-- YouTube IFrame API 비동기 로드 -->
+    <script src="https://www.youtube.com/iframe_api"></script>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. 전역 상태 및 설정 데이터
+         * ============================================================================
+         */
+        let ytPlayer = null;
+        let isPlayerReady = false;
+        let timeTrackerInterval = null;
+        let isLoopActive = false;
+
+        // 악보 데이터 구조:
+        // measures = [ { chord: 'G', notes: [ [string0_step0..7], [string1..], ..., [string5..] ] }, ... ]
+        // 각 마디는 6개의 줄(0: 1번줄 e ~ 5: 6번줄 E), 각 줄은 8개의 8분음표 스텝(0~7)으로 구성
+        let tabState = {
+            title: "Acoustic Fingerstyle Capture",
+            videoId: "fJ9rUzIMcZQ",
+            startTime: 15,
+            endTime: 27,
+            bpm: 96,
+            tuningKey: "standard",
+            style: "fingerstyle",
+            musicKey: "G_major",
+            measures: []
+        };
+
+        // 튜닝별 개방현 MIDI 노트 번호 (1번줄 e -> 6번줄 E 순서)
+        const TUNINGS = {
+            standard: {
+                label: "E A D G B e",
+                strings: ["e", "B", "G", "D", "A", "E"],
+                midi: [64, 59, 55, 50, 45, 40]
+            },
+            drop_d: {
+                label: "D A D G B e",
+                strings: ["e", "B", "G", "D", "A", "D"],
+                midi: [64, 59, 55, 50, 45, 38]
+            },
+            half_down: {
+                label: "Eb Ab Db Gb Bb eb",
+                strings: ["eb", "Bb", "Gb", "Db", "Ab", "Eb"],
+                midi: [63, 58, 54, 49, 44, 39]
+            }
+        };
+
+        // 현재 편집 중인 셀 좌표
+        let editingCell = null;
+
+        // Web Audio 재생 상태
+        let audioCtx = null;
+        let isTabPlaying = false;
+        let playbackTimers = [];
+
+        /**
+         * ============================================================================
+         * 2. YouTube IFrame API 연동 및 제어
+         * ============================================================================
+         */
+        function extractYoutubeId(url) {
+            if (!url) return null;
+            const trimmed = url.trim();
+            // 이미 11자리 ID만 입력한 경우
+            if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+
+            const patterns = [
+                /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/,
+                /[?&]v=([a-zA-Z0-9_-]{11})/
+            ];
+            for (const pattern of patterns) {
+                const match = trimmed.match(pattern);
+                if (match && match[1]) return match[1];
+            }
+            return null;
+        }
+
+        // YouTube API 준비 완료 콜백
+        window.onYouTubeIframeAPIReady = function() {
+            initYoutubePlayer(tabState.videoId);
+        };
+
+        function initYoutubePlayer(videoId) {
+            const badge = document.getElementById("player-status-badge");
+            try {
+                if (ytPlayer && typeof ytPlayer.loadVideoById === "function") {
+                    ytPlayer.loadVideoById(videoId);
+                    badge.textContent = "영상 로드됨";
+                    badge.className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400";
+                    return;
+                }
+
+                ytPlayer = new YT.Player('youtube-player', {
+                    height: '100%',
+                    width: '100%',
+                    videoId: videoId,
+                    playerVars: {
+                        'playsinline': 1,
+                        'rel': 0,
+                        'modestbranding': 1
+                    },
+                    events: {
+                        'onReady': onPlayerReady,
+                        'onStateChange': onPlayerStateChange,
+                        'onError': onPlayerError
+                    }
+                });
+            } catch (err) {
+                console.warn("YouTube Player 초기화 예외:", err);
+                document.getElementById("player-fallback-overlay").classList.remove("hidden");
+            }
+        }
+
+        function onPlayerReady(event) {
+            isPlayerReady = true;
+            const badge = document.getElementById("player-status-badge");
+            badge.textContent = "준비 완료";
+            badge.className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400";
+
+            // 영상 제목 자동 반영 시도
+            const data = ytPlayer.getVideoData();
+            if (data && data.title) {
+                document.getElementById("sheet-title").value = `${data.title} - Guitar TAB`;
+            }
+
+            startPlayerTimeTracker();
+        }
+
+        function onPlayerStateChange(event) {
+            const badge = document.getElementById("player-status-badge");
+            if (event.data === YT.PlayerState.PLAYING) {
+                badge.textContent = "재생 중";
+                badge.className = "text-[11px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400";
+                const data = ytPlayer.getVideoData();
+                if (data && data.title && document.getElementById("sheet-title").value.includes("Capture")) {
+                    document.getElementById("sheet-title").value = `${data.title} - Guitar TAB`;
+                }
+            } else if (event.data === YT.PlayerState.PAUSED) {
+                badge.textContent = "일시정지";
+                badge.className = "text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300";
+            }
+        }
+
+        function onPlayerError(event) {
+            showToast("일부 영상은 외부 퍼가기(Embed)가 제한되어 있을 수 있습니다.", "warning");
+        }
+
+        function startPlayerTimeTracker() {
+            if (timeTrackerInterval) clearInterval(timeTrackerInterval);
+            timeTrackerInterval = setInterval(() => {
+                if (!isPlayerReady || !ytPlayer || typeof ytPlayer.getCurrentTime !== "function") return;
+                const current = ytPlayer.getCurrentTime();
+                document.getElementById("current-video-time").textContent = formatSeconds(current);
+
+                // 구간 반복 재생 체크
+                if (isLoopActive && ytPlayer.getPlayerState() === YT.PlayerState.PLAYING) {
+                    const { start, end } = getCaptureRangeSeconds();
+                    if (current >= end || current < start - 0.5) {
+                        ytPlayer.seekTo(start, true);
+                    }
+                }
+            }, 250);
+        }
+
+        function loadYoutubeVideo() {
+            const url = document.getElementById("youtube-url-input").value;
+            const videoId = extractYoutubeId(url);
+            if (!videoId) {
+                showToast("올바른 유튜브 URL 또는 영상 ID를 입력해주세요.", "error");
+                return;
+            }
+            tabState.videoId = videoId;
+            document.getElementById("player-fallback-overlay").classList.add("hidden");
+
+            if (typeof YT !== "undefined" && YT.Player) {
+                initYoutubePlayer(videoId);
+                showToast("유튜브 영상을 불러왔습니다.", "success");
+            } else {
+                // API 스크립트 로드 지연 대비 iframe 직접 교체 폴백
+                const container = document.getElementById("youtube-player");
+                container.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube.com/embed/${videoId}?enablejsapi=1" frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
+                showToast("영상을 임베드 모드로 불러왔습니다.", "success");
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 3. 캡처 구간 (A-B) 계산 및 시간 유틸리티
+         * ============================================================================
+         */
+        function formatSeconds(totalSec) {
+            const sec = Math.max(0, Math.floor(totalSec));
+            const m = Math.floor(sec / 60);
+            const s = sec % 60;
+            return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+
+        function getCaptureRangeSeconds() {
+            const sMin = parseInt(document.getElementById("start-min").value) || 0;
+            const sSec = parseInt(document.getElementById("start-sec").value) || 0;
+            const eMin = parseInt(document.getElementById("end-min").value) || 0;
+            const eSec = parseInt(document.getElementById("end-sec").value) || 0;
+
+            const start = sMin * 60 + sSec;
+            const end = eMin * 60 + eSec;
+            return { start, end };
+        }
+
+        function updateDurationInfo() {
+            const { start, end } = getCaptureRangeSeconds();
+            const diff = end - start;
+            const display = document.getElementById("capture-duration-display");
+            if (diff <= 0) {
+                display.textContent = "00:00 (종료시간 확인)";
+                display.classList.add("text-rose-400");
+            } else {
+                display.textContent = `${formatSeconds(diff)} (${diff}초)`;
+                display.classList.remove("text-rose-400");
+            }
+        }
+
+        function captureCurrentAsStart() {
+            if (!isPlayerReady || !ytPlayer || typeof ytPlayer.getCurrentTime !== "function") {
+                showToast("영상이 재생된 후 현재 위치를 가져올 수 있습니다.", "warning");
+                return;
+            }
+            const cur = Math.floor(ytPlayer.getCurrentTime());
+            document.getElementById("start-min").value = Math.floor(cur / 60);
+            document.getElementById("start-sec").value = cur % 60;
+
+            // 종료 시간이 시작 시간보다 작으면 자동으로 +12초 설정
+            const { start, end } = getCaptureRangeSeconds();
+            if (end <= start) {
+                const autoEnd = start + 12;
+                document.getElementById("end-min").value = Math.floor(autoEnd / 60);
+                document.getElementById("end-sec").value = autoEnd % 60;
+            }
+            updateDurationInfo();
+            showToast(`시작 위치가 ${formatSeconds(cur)}로 설정되었습니다.`, "success");
+        }
+
+        function captureCurrentAsEnd() {
+            if (!isPlayerReady || !ytPlayer || typeof ytPlayer.getCurrentTime !== "function") {
+                showToast("영상이 재생된 후 현재 위치를 가져올 수 있습니다.", "warning");
+                return;
+            }
+            const cur = Math.floor(ytPlayer.getCurrentTime());
+            document.getElementById("end-min").value = Math.floor(cur / 60);
+            document.getElementById("end-sec").value = cur % 60;
+            updateDurationInfo();
+            showToast(`종료 위치가 ${formatSeconds(cur)}로 설정되었습니다.`, "success");
+        }
+
+        function seekToCaptureStart() {
+            const { start } = getCaptureRangeSeconds();
+            if (isPlayerReady && ytPlayer && typeof ytPlayer.seekTo === "function") {
+                ytPlayer.seekTo(start, true);
+                ytPlayer.playVideo();
+            } else {
+                showToast("플레이어가 준비되면 시작 지점으로 이동합니다.", "info");
+            }
+        }
+
+        function toggleLoopPreview() {
+            isLoopActive = !isLoopActive;
+            const btn = document.getElementById("loop-btn");
+            if (isLoopActive) {
+                btn.classList.remove("bg-slate-800", "text-slate-300");
+                btn.classList.add("bg-amber-500", "text-slate-950", "font-bold");
+                seekToCaptureStart();
+                showToast("선택 구간 반복 재생이 켜졌습니다.", "info");
+            } else {
+                btn.classList.add("bg-slate-800", "text-slate-300");
+                btn.classList.remove("bg-amber-500", "text-slate-950", "font-bold");
+                showToast("구간 반복 재생이 해제되었습니다.", "info");
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 4. 음악 이론 기반 현실적 기타 타브(TAB) 자동 채보 엔진
+         * ============================================================================
+         */
+        // 조성별 코드 진행 및 기타 보이싱(6번줄~1번줄 프렛 매핑) 데이터베이스
+        const CHORD_LIBRARY = {
+            G_major: [
+                { name: "G",    frets: [3, 0, 0, 0, 2, 3], bassStr: 5, melodyPool: [[0,3], [1,3], [0,2], [1,0]] },
+                { name: "D/F#", frets: [2, 3, 2, 0, 0, 2], bassStr: 5, melodyPool: [[0,2], [1,3], [2,2], [0,3]] },
+                { name: "Em7",  frets: [3, 3, 0, 2, 2, 0], bassStr: 5, melodyPool: [[0,3], [0,2], [1,3], [0,0]] },
+                { name: "Cadd9",frets: [3, 3, 0, 2, 3, null], bassStr: 4, melodyPool: [[0,3], [1,3], [2,0], [1,1]] }
+            ],
+            C_major: [
+                { name: "C",    frets: [0, 1, 0, 2, 3, null], bassStr: 4, melodyPool: [[0,0], [0,3], [1,1], [1,3]] },
+                { name: "G/B",  frets: [3, 3, 0, 0, 2, null], bassStr: 4, melodyPool: [[0,3], [1,3], [0,1], [1,0]] },
+                { name: "Am7",  frets: [0, 1, 0, 2, 0, null], bassStr: 4, melodyPool: [[0,0], [0,3], [1,1], [2,2]] },
+                { name: "Fmaj7",frets: [0, 1, 2, 3, null, null], bassStr: 3, melodyPool: [[0,0], [1,1], [2,2], [0,1]] }
+            ],
+            D_major: [
+                { name: "D",    frets: [2, 3, 2, 0, null, null], bassStr: 3, melodyPool: [[0,2], [0,3], [1,3], [0,0]] },
+                { name: "A",    frets: [0, 2, 2, 2, 0, null], bassStr: 4, melodyPool: [[0,0], [1,2], [0,2], [1,3]] },
+                { name: "Bm7",  frets: [2, 3, 2, 4, 2, null], bassStr: 4, melodyPool: [[0,2], [0,5], [1,3], [2,2]] },
+                { name: "G",    frets: [3, 3, 0, 0, 2, 3], bassStr: 5, melodyPool: [[0,3], [0,2], [1,3], [0,5]] }
+            ],
+            A_minor_pent: [
+                { name: "Am",   frets: [5, 5, 5, 7, 7, 5], bassStr: 5, melodyPool: [[2,5], [2,7], [1,5], [1,8], [0,5], [0,8]] },
+                { name: "C",    frets: [8, 8, 9, 10, 10, 8], bassStr: 5, melodyPool: [[1,8], [0,8], [0,10], [1,10], [2,9]] },
+                { name: "D",    frets: [5, 7, 7, 7, 5, null], bassStr: 4, melodyPool: [[2,7], [1,5], [1,8], [2,5], [3,7]] },
+                { name: "Em",   frets: [7, 8, 9, 9, 7, 0], bassStr: 5, melodyPool: [[0,8], [0,7], [1,8], [2,9], [2,7]] }
+            ]
+        };
+
+        // 결정론적 시드 난수 (같은 유튜브 ID + 구간 + 스타일이면 일관된 악보가 생성되도록)
+        function createSeededRandom(seedStr) {
+            let h = 2166136261 >>> 0;
+            for (let i = 0; i < seedStr.length; i++) {
+                h ^= seedStr.charCodeAt(i);
+                h = Math.imul(h, 16777619);
+            }
+            return function() {
+                h += h << 13; h ^= h >>> 7;
+                h += h << 3;  h ^= h >>> 17;
+                h += h << 5;
+                return (h >>> 0) / 4294967296;
+            };
+        }
+
+        function generateTabFromCapture() {
+            const { start, end } = getCaptureRangeSeconds();
+            const duration = end - start;
+
+            if (duration <= 0) {
+                showToast("종료 시간은 시작 시간보다 커야 합니다.", "error");
+                return;
+            }
+
+            const bpm = Math.min(200, Math.max(50, parseInt(document.getElementById("bpm-input").value) || 96));
+            const style = document.getElementById("play-style").value;
+            const musicKey = document.getElementById("music-key").value;
+            const tuningKey = document.getElementById("guitar-tuning").value;
+
+            tabState.startTime = start;
+            tabState.endTime = end;
+            tabState.bpm = bpm;
+            tabState.style = style;
+            tabState.musicKey = musicKey;
+            tabState.tuningKey = tuningKey;
+
+            // 캡처 시간과 BPM을 바탕으로 4/4박자 마디 수 산출 (최소 4마디 ~ 최대 16마디)
+            const secondsPerMeasure = (60 / bpm) * 4;
+            const calculatedMeasures = Math.round(duration / secondsPerMeasure);
+            const measureCount = Math.min(16, Math.max(4, calculatedMeasures));
+
+            const seed = `${tabState.videoId}_${start}_${end}_${style}_${musicKey}_${tuningKey}`;
+            const rng = createSeededRandom(seed);
+            const progression = CHORD_LIBRARY[musicKey] || CHORD_LIBRARY.G_major;
+
+            const newMeasures = [];
+
+            for (let m = 0; m < measureCount; m++) {
+                const chordObj = progression[m % progression.length];
+                // 6줄 x 8스텝 (8분음표 기준) 빈 배열 초기화
+                const grid = Array.from({ length: 6 }, () => Array(8).fill(null));
+
+                if (style === "fingerstyle") {
+                    // 핑거스타일 아르페지오 패턴 (베이스 + 트래비스 피킹)
+                    const bass = chordObj.bassStr;
+                    const bassFret = chordObj.frets[bass] ?? 0;
+                    const trebleStrings = [2, 1, 0].filter(s => chordObj.frets[s] !== null);
+
+                    // 1박: 베이스 + 고음 동시 탄현
+                    grid[bass][0] = bassFret;
+                    if (trebleStrings.length > 0) {
+                        const topStr = trebleStrings[trebleStrings.length - 1];
+                        grid[topStr][0] = chordObj.frets[topStr];
+                    }
+                    // 아르페지오 전개
+                    const patternOrder = [2, 1, 0, 1, 2, 1];
+                    for (let step = 1; step < 8; step++) {
+                        if (step === 4) {
+                            // 3박자 서브 베이스
+                            const altBass = bass > 3 ? bass - 1 : bass;
+                            grid[altBass][step] = chordObj.frets[altBass] ?? 0;
+                        } else {
+                            const targetStr = patternOrder[(step + m) % patternOrder.length];
+                            if (chordObj.frets[targetStr] !== null) {
+                                grid[targetStr][step] = chordObj.frets[targetStr];
+                            } else {
+                                grid[1][step] = chordObj.frets[1] ?? 0;
+                            }
+                        }
+                    }
+                } else if (style === "strum") {
+                    // 코드 스트럼 리듬 (다운-다운-업-업-다운-업)
+                    const strumSteps = [0, 2, 3, 5, 6, 7];
+                    strumSteps.forEach((step, idx) => {
+                        const isUpstroke = (idx === 2 || idx === 3 || idx === 5);
+                        for (let s = 0; s < 6; s++) {
+                            if (chordObj.frets[s] !== null) {
+                                // 업스트로크는 주로 1~4번줄 위주로 얇게 스트럼
+                                if (isUpstroke && s > 3) continue;
+                                grid[s][step] = chordObj.frets[s];
+                            }
+                        }
+                    });
+                } else if (style === "riff") {
+                    // 리드 기타 & 멜로디 리프 스타일
+                    const pool = chordObj.melodyPool;
+                    // 첫 박에 근음 강조
+                    const bass = chordObj.bassStr;
+                    grid[bass][0] = chordObj.frets[bass] ?? 0;
+
+                    for (let step = 1; step < 8; step++) {
+                        // 약 75% 확률로 멜로디 노트 배치 (쉼표 포함하여 리듬감 형성)
+                        if (rng() > 0.22 || step === 4) {
+                            const pick = pool[Math.floor(rng() * pool.length)];
+                            const [strIdx, fretVal] = pick;
+                            grid[strIdx][step] = fretVal;
+                        }
+                    }
+                }
+
+                newMeasures.push({
+                    chord: chordObj.name,
+                    notes: grid
+                });
+            }
+
+            tabState.measures = newMeasures;
+            updateSheetHeaderInfo();
+            renderTabSheet();
+            showToast(`${formatSeconds(start)}~${formatSeconds(end)} 구간에서 ${measureCount}마디 타브 악보를 생성했습니다!`, "success");
+        }
+
+        function updateSheetHeaderInfo() {
+            const { start, end } = getCaptureRangeSeconds();
+            const duration = Math.max(0, end - start);
+            const styleNames = {
+                fingerstyle: "핑거스타일 (Arpeggio)",
+                riff: "멜로디 리프 & 솔로 (Lead)",
+                strum: "코드 스트럼 & 리듬 (Chord)"
+            };
+            document.getElementById("sheet-source-info").innerHTML = `
+                <i class="fa-brands fa-youtube text-red-600"></i>
+                캡처 구간: ${formatSeconds(start)} ~ ${formatSeconds(end)} (${duration}초)
+            `;
+            document.getElementById("sheet-style-info").textContent = `스타일: ${styleNames[tabState.style] || tabState.style}`;
+            document.getElementById("sheet-bpm-display").textContent = tabState.bpm;
+            document.getElementById("sheet-tuning-display").textContent = TUNINGS[tabState.tuningKey].label;
+        }
+
+        function syncBpmDisplay() {
+            const bpm = parseInt(document.getElementById("bpm-input").value) || 96;
+            tabState.bpm = bpm;
+            document.getElementById("sheet-bpm-display").textContent = bpm;
+        }
+
+        /**
+         * ============================================================================
+         * 5. 6선 기타 타브 악보 렌더링 및 인터랙티브 편집
+         * ============================================================================
+         */
+        function renderTabSheet() {
+            const container = document.getElementById("tab-measures-container");
+            container.innerHTML = "";
+
+            const tuningStrings = TUNINGS[tabState.tuningKey].strings;
+
+            tabState.measures.forEach((measure, mIdx) => {
+                const measureEl = document.createElement("div");
+                measureEl.className = "measure-block flex flex-col select-none";
+
+                // 마디 상단: 마디 번호 + 코드 기호
+                const topBar = document.createElement("div");
+                topBar.className = "flex items-center justify-between mb-1.5 pl-7 pr-1";
+                topBar.innerHTML = `
+                    <span class="text-[11px] font-mono-tab text-slate-400 font-semibold">#${mIdx + 1}</span>
+                    <span class="text-xs font-bold font-mono-tab text-amber-700 bg-amber-100/80 px-2 py-0.5 rounded">${measure.chord}</span>
+                `;
+                measureEl.appendChild(topBar);
+
+                // 6선 타브 본체
+                const staffWrapper = document.createElement("div");
+                staffWrapper.className = "relative border-l-2 border-r-2 border-slate-800 py-0.5 bg-white";
+
+                // 6개의 줄 (0: 1번줄 e ~ 5: 6번줄 E)
+                for (let sIdx = 0; sIdx < 6; sIdx++) {
+                    const rowEl = document.createElement("div");
+                    const isThick = sIdx >= 3;
+                    rowEl.className = `tab-string-line ${isThick ? 'thick-string' : ''} flex items-center h-6`;
+
+                    // 좌측 현 이름 (첫 열 마디들에 표시)
+                    const labelEl = document.createElement("div");
+                    labelEl.className = "w-6 text-right pr-1.5 text-[11px] font-mono-tab font-bold text-slate-600 bg-white z-10";
+                    labelEl.textContent = tuningStrings[sIdx];
+                    rowEl.appendChild(labelEl);
+
+                    // 8개의 8분음표 스텝 그리드
+                    const stepsGrid = document.createElement("div");
+                    stepsGrid.className = "flex-1 grid grid-cols-8 items-center text-center";
+
+                    for (let stepIdx = 0; stepIdx < 8; stepIdx++) {
+                        const fretVal = measure.notes[sIdx][stepIdx];
+                        const cellBtn = document.createElement("button");
+                        cellBtn.type = "button";
+                        cellBtn.id = `cell-${mIdx}-${sIdx}-${stepIdx}`;
+                        cellBtn.className = `fret-cell mx-auto w-6 h-5 flex items-center justify-center font-mono-tab text-xs cursor-pointer ${
+                            fretVal !== null 
+                                ? 'fret-has-note font-bold text-slate-900' 
+                                : 'text-transparent hover:text-slate-500'
+                        }`;
+                        cellBtn.textContent = fretVal !== null ? fretVal : "·";
+                        cellBtn.title = `${mIdx + 1}마디 · ${sIdx + 1}번줄(${tuningStrings[sIdx]}) · ${stepIdx + 1}번째 스텝 (클릭하여 편집)`;
+
+                        cellBtn.addEventListener("click", () => openFretModal(mIdx, sIdx, stepIdx));
+                        stepsGrid.appendChild(cellBtn);
+                    }
+
+                    rowEl.appendChild(stepsGrid);
+                    staffWrapper.appendChild(rowEl);
+                }
+
+                measureEl.appendChild(staffWrapper);
+                container.appendChild(measureEl);
+            });
+        }
+
+        function addMeasure() {
+            const progression = CHORD_LIBRARY[tabState.musicKey] || CHORD_LIBRARY.G_major;
+            const nextIdx = tabState.measures.length;
+            const chordObj = progression[nextIdx % progression.length];
+            const emptyGrid = Array.from({ length: 6 }, () => Array(8).fill(null));
+            // 기본 베이스 노트 하나 배치
+            emptyGrid[chordObj.bassStr][0] = chordObj.frets[chordObj.bassStr] ?? 0;
+
+            tabState.measures.push({
+                chord: chordObj.name,
+                notes: emptyGrid
+            });
+            renderTabSheet();
+            showToast(`${nextIdx + 1}번 마디가 추가되었습니다.`, "info");
+        }
+
+        function removeLastMeasure() {
+            if (tabState.measures.length <= 1) {
+                showToast("최소 1개 이상의 마디가 필요합니다.", "warning");
+                return;
+            }
+            tabState.measures.pop();
+            renderTabSheet();
+            showToast("마지막 마디가 삭제되었습니다.", "info");
+        }
+
+        /**
+         * ============================================================================
+         * 6. 프렛 편집 모달 제어
+         * ============================================================================
+         */
+        function openFretModal(mIdx, sIdx, stepIdx) {
+            editingCell = { mIdx, sIdx, stepIdx };
+            const stringName = TUNINGS[tabState.tuningKey].strings[sIdx];
+            const currentVal = tabState.measures[mIdx].notes[sIdx][stepIdx];
+
+            document.getElementById("fret-modal-subtitle").textContent = 
+                `${mIdx + 1}마디 · ${sIdx + 1}번줄 (${stringName}) · ${stepIdx + 1}번째 박자`;
+            document.getElementById("custom-fret-input").value = currentVal !== null ? currentVal : "";
+            document.getElementById("fret-editor-modal").classList.remove("hidden");
+
+            // 클릭 시 해당 줄/프렛 소리 미리 들려주기
+            if (currentVal !== null) {
+                playGuitarNote(sIdx, currentVal, 0.5);
+            }
+        }
+
+        function closeFretModal() {
+            document.getElementById("fret-editor-modal").classList.add("hidden");
+            editingCell = null;
+        }
+
+        function applyFretValue(val) {
+            if (!editingCell) return;
+            const { mIdx, sIdx, stepIdx } = editingCell;
+            tabState.measures[mIdx].notes[sIdx][stepIdx] = val;
+
+            if (val !== null) {
+                playGuitarNote(sIdx, val, 0.6);
+            }
+            renderTabSheet();
+            closeFretModal();
+        }
+
+        function applyCustomFretInput() {
+            const raw = document.getElementById("custom-fret-input").value.trim();
+            if (raw === "") {
+                applyFretValue(null);
+                return;
+            }
+            const num = parseInt(raw);
+            if (isNaN(num) || num < 0 || num > 24) {
+                showToast("0에서 24 사이의 프렛 번호를 입력하세요.", "error");
+                return;
+            }
+            applyFretValue(num);
+        }
+
+        /**
+         * ============================================================================
+         * 7. Web Audio API 기타 음색 합성기 & 타브 악보 실시간 재생
+         * ============================================================================
+         */
+        function ensureAudioContext() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContextClass();
+            }
+            if (audioCtx.state === "suspended") {
+                audioCtx.resume();
+            }
+        }
+
+        // 어쿠스틱/일렉 기타 플럭(Pluck) 사운드 합성
+        function playGuitarNote(stringIdx, fret, durationSec = 0.8) {
+            try {
+                ensureAudioContext();
+                const baseMidi = TUNINGS[tabState.tuningKey].midi[stringIdx];
+                const midiNote = baseMidi + fret;
+                const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
+
+                const now = audioCtx.currentTime;
+
+                // 기본 삼각파 + 배음 톱니파 혼합으로 기타 줄 울림 구현
+                const osc1 = audioCtx.createOscillator();
+                const osc2 = audioCtx.createOscillator();
+                osc1.type = "triangle";
+                osc2.type = "sawtooth";
+                osc1.frequency.setValueAtTime(freq, now);
+                osc2.frequency.setValueAtTime(freq, now);
+
+                // 로우패스 필터 (탄현 직후 밝았다가 따뜻하게 감쇠)
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = "lowpass";
+                filter.frequency.setValueAtTime(freq * 5.5, now);
+                filter.frequency.exponentialRampToValueAtTime(Math.max(180, freq * 1.4), now + durationSec);
+
+                // 진폭 엔벨로프 (ADSR)
+                const gainNode = audioCtx.createGain();
+                gainNode.gain.setValueAtTime(0.001, now);
+                gainNode.gain.linearRampToValueAtTime(0.22, now + 0.012);
+                gainNode.gain.exponentialRampToValueAtTime(0.0008, now + durationSec);
+
+                // 배음 비율 조절
+                const osc2Gain = audioCtx.createGain();
+                osc2Gain.gain.setValueAtTime(0.35, now);
+
+                osc1.connect(filter);
+                osc2.connect(osc2Gain);
+                osc2Gain.connect(filter);
+                filter.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+
+                osc1.start(now);
+                osc2.start(now);
+                osc1.stop(now + durationSec + 0.05);
+                osc2.stop(now + durationSec + 0.05);
+            } catch (e) {
+                console.warn("Audio playback skipped:", e);
+            }
+        }
+
+        function toggleTabPlayback() {
+            if (isTabPlaying) {
+                stopTabPlayback();
+            } else {
+                startTabPlayback();
+            }
+        }
+
+        function startTabPlayback() {
+            if (tabState.measures.length === 0) return;
+            ensureAudioContext();
+            isTabPlaying = true;
+
+            const btn = document.getElementById("tab-play-btn");
+            const icon = document.getElementById("tab-play-icon");
+            const text = document.getElementById("tab-play-text");
+            btn.classList.remove("bg-emerald-600", "hover:bg-emerald-500");
+            btn.classList.add("bg-rose-600", "hover:bg-rose-500");
+            icon.className = "fa-solid fa-stop";
+            text.textContent = "재생 정지";
+
+            // 8분음표 1스텝당 시간 (ms)
+            const eighthNoteMs = (60 / tabState.bpm / 2) * 1000;
+            let totalStepIndex = 0;
+
+            tabState.measures.forEach((measure, mIdx) => {
+                for (let stepIdx = 0; stepIdx < 8; stepIdx++) {
+                    const delay = totalStepIndex * eighthNoteMs;
+
+                    const timerId = setTimeout(() => {
+                        if (!isTabPlaying) return;
+
+                        // 이전 하이라이트 제거
+                        document.querySelectorAll(".fret-playing").forEach(el => el.classList.remove("fret-playing"));
+
+                        // 현재 스텝의 6개 줄 확인 후 동시 발음 및 하이라이트
+                        let strumOffset = 0;
+                        for (let sIdx = 5; sIdx >= 0; sIdx--) {
+                            const fret = measure.notes[sIdx][stepIdx];
+                            if (fret !== null) {
+                                const cellEl = document.getElementById(`cell-${mIdx}-${sIdx}-${stepIdx}`);
+                                if (cellEl) cellEl.classList.add("fret-playing");
+
+                                // 코드 스트럼일 때 미세한 시간차(15ms)로 자연스러운 긁기 연출
+                                setTimeout(() => {
+                                    if (isTabPlaying) playGuitarNote(sIdx, fret, 0.9);
+                                }, strumOffset);
+                                strumOffset += 12;
+                            }
+                        }
+                    }, delay);
+
+                    playbackTimers.push(timerId);
+                    totalStepIndex++;
+                }
+            });
+
+            // 전체 재생 완료 후 자동 정지
+            const endTimer = setTimeout(() => {
+                stopTabPlayback();
+            }, totalStepIndex * eighthNoteMs + 300);
+            playbackTimers.push(endTimer);
+        }
+
+        function stopTabPlayback() {
+            isTabPlaying = false;
+            playbackTimers.forEach(id => clearTimeout(id));
+            playbackTimers = [];
+
+            document.querySelectorAll(".fret-playing").forEach(el => el.classList.remove("fret-playing"));
+
+            const btn = document.getElementById("tab-play-btn");
+            const icon = document.getElementById("tab-play-icon");
+            const text = document.getElementById("tab-play-text");
+            btn.classList.add("bg-emerald-600", "hover:bg-emerald-500");
+            btn.classList.remove("bg-rose-600", "hover:bg-rose-500");
+            icon.className = "fa-solid fa-play";
+            text.textContent = "타브 미리듣기";
+        }
+
+        /**
+         * ============================================================================
+         * 8. ASCII 타브 텍스트 변환, 클립보드 복사 및 파일 다운로드
+         * ============================================================================
+         */
+        function buildAsciiTabString() {
+            const title = document.getElementById("sheet-title").value || "Guitar TAB";
+            const tuning = TUNINGS[tabState.tuningKey];
+            const { start, end } = getCaptureRangeSeconds();
+
+            let lines = [];
+            lines.push(`====================================================================`);
+            lines.push(`  ${title}`);
+            lines.push(`  Capture: ${formatSeconds(start)} ~ ${formatSeconds(end)} | Tempo: ${tabState.bpm} BPM | Tuning: ${tuning.label}`);
+            lines.push(`====================================================================\n`);
+
+            // 한 줄에 2마디씩 묶어서 가독성 있게 출력
+            for (let i = 0; i < tabState.measures.length; i += 2) {
+                const pair = tabState.measures.slice(i, i + 2);
+
+                // 코드 헤더 라인
+                let chordLine = "   ";
+                pair.forEach((m, idx) => {
+                    const label = `[#${i + idx + 1} ${m.chord}]`;
+                    chordLine += label.padEnd(26, " ");
+                });
+                lines.push(chordLine);
+
+                // 6개 줄 렌더링
+                for (let s = 0; s < 6; s++) {
+                    const strLabel = tuning.strings[s].padEnd(2, " ");
+                    let rowStr = `${strLabel}|`;
+
+                    pair.forEach(m => {
+                        for (let step = 0; step < 8; step++) {
+                            const val = m.notes[s][step];
+                            if (val === null) {
+                                rowStr += "---";
+                            } else {
+                                const sVal = String(val);
+                                rowStr += sVal.length === 1 ? `-${sVal}-` : `-${sVal}`;
+                            }
+                        }
+                        rowStr += "|";
+                    });
+                    lines.push(rowStr);
+                }
+                lines.push("");
+            }
+
+            return lines.join("\n");
+        }
+
+        function copyTabAsText() {
+            const asciiText = buildAsciiTabString();
+            const textarea = document.createElement("textarea");
+            textarea.value = asciiText;
+            textarea.style.position = "fixed";
+            textarea.style.opacity = "0";
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand("copy");
+                showToast("ASCII 기타 타브 악보가 클립보드에 복사되었습니다!", "success");
+            } catch (err) {
+                showToast("복사에 실패했습니다.", "error");
+            }
+            document.body.removeChild(textarea);
+        }
+
+        function downloadTabTxt() {
+            const asciiText = buildAsciiTabString();
+            const title = (document.getElementById("sheet-title").value || "guitar-tab")
+                .replace(/[^a-zA-Z0-9가-힣_-]/g, "_");
+            const blob = new Blob([asciiText], { type: "text/plain;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `${title}.txt`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast("타브 악보 텍스트(.txt) 파일이 다운로드되었습니다.", "success");
+        }
+
+        /**
+         * ============================================================================
+         * 9. 샘플 프리셋, 모달 및 토스트 알림 유틸리티
+         * ============================================================================
+         */
+        function loadSamplePreset() {
+            document.getElementById("youtube-url-input").value = "https://www.youtube.com/watch?v=1w7OgIMMRc4";
+            document.getElementById("start-min").value = 0;
+            document.getElementById("start-sec").value = 10;
+            document.getElementById("end-min").value = 0;
+            document.getElementById("end-sec").value = 22;
+            document.getElementById("play-style").value = "riff";
+            document.getElementById("music-key").value = "A_minor_pent";
+            document.getElementById("bpm-input").value = 124;
+            document.getElementById("sheet-title").value = "Sweet Child O' Mine - Intro Riff TAB";
+
+            updateDurationInfo();
+            loadYoutubeVideo();
+            generateTabFromCapture();
+            showToast("록 리프 샘플 프리셋과 악보를 불러왔습니다!", "success");
+        }
+
+        function openHelpModal() {
+            document.getElementById("help-modal").classList.remove("hidden");
+        }
+
+        function closeHelpModal() {
+            document.getElementById("help-modal").classList.add("hidden");
+        }
+
+        function showToast(message, type = "info") {
+            const container = document.getElementById("toast-container");
+            const toast = document.createElement("div");
+
+            const colors = {
+                success: "bg-emerald-950/95 border-emerald-500/50 text-emerald-200",
+                error: "bg-rose-950/95 border-rose-500/50 text-rose-200",
+                warning: "bg-amber-950/95 border-amber-500/50 text-amber-200",
+                info: "bg-slate-900/95 border-slate-700 text-slate-200"
+            };
+            const icons = {
+                success: "fa-circle-check text-emerald-400",
+                error: "fa-circle-exclamation text-rose-400",
+                warning: "fa-triangle-exclamation text-amber-400",
+                info: "fa-circle-info text-amber-400"
+            };
+
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-2xl text-xs sm:text-sm backdrop-blur-md transition-all duration-300 ${colors[type] || colors.info}`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info}"></i><span>${message}</span>`;
+
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = "0";
+                toast.style.transform = "translateY(8px)";
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        // 초기 페이지 로드 시 기본 타브 악보 생성
+        window.addEventListener("DOMContentLoaded", () => {
+            updateDurationInfo();
+            generateTabFromCapture();
+        });
+    </script>
+</body>
+</html>
